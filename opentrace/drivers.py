@@ -330,3 +330,42 @@ def format_drivers_report(report: DriverReport, *, only_flagged: bool = False) -
             f"{driver.version} | {driver.driver_date} | {note} |"
         )
     return "\n".join(lines)
+
+
+_VENDOR_URLS: tuple[tuple[tuple[str, ...], str, str], ...] = (
+    (("nvidia",), "NVIDIA Drivers", "https://www.nvidia.com/Download/index.aspx"),
+    (
+        ("advanced micro devices", "amd", "radeon"),
+        "AMD Drivers & Support",
+        "https://www.amd.com/en/support",
+    ),
+    (
+        ("intel",),
+        "Intel Download Center",
+        "https://www.intel.com/content/www/us/en/download-center/home.html",
+    ),
+    (("realtek",), "Realtek Downloads", "https://www.realtek.com/Download/List?cate_id=584"),
+    (("asus", "asustek"), "ASUS Support", "https://www.asus.com/support/download-center/"),
+    (("lenovo",), "Lenovo Support", "https://pcsupport.lenovo.com/"),
+    (("dell",), "Dell Support", "https://www.dell.com/support/home/"),
+    (("hp", "hewlett"), "HP Support", "https://support.hp.com/drivers"),
+    (("msi", "micro-star"), "MSI Support", "https://www.msi.com/support/download"),
+    (("gigabyte",), "GIGABYTE Support", "https://www.gigabyte.com/Support"),
+    (("qualcomm", "atheros"), "Qualcomm Support", "https://www.qualcomm.com/support"),
+    (("broadcom",), "Broadcom Support", "https://www.broadcom.com/support/download-search"),
+    (
+        ("samsung",),
+        "Samsung SSD & Drivers",
+        "https://semiconductor.samsung.com/consumer-storage/support/tools/",
+    ),
+    (("logitech",), "Logitech Support", "https://support.logi.com/"),
+)
+
+
+def vendor_support_url(manufacturer: str, device_name: str = "") -> tuple[str, str] | None:
+    """Return (label, official_url) for known hardware manufacturers."""
+    haystack = f"{manufacturer} {device_name}".lower()
+    for keywords, label, url in _VENDOR_URLS:
+        if any(kw in haystack for kw in keywords):
+            return label, url
+    return None

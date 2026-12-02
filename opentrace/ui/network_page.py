@@ -6,7 +6,7 @@ import contextlib
 from datetime import datetime
 
 from PySide6.QtCore import Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QIntValidator
 from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
@@ -17,11 +17,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..hardware import format_bytes
 from ..network import (
     DEFAULT_DNS_TEST_HOST,
     NetworkReport,
+    PortCheckResult,
+    TracerouteHop,
     format_network_report,
     run_network_diagnostics,
+    run_traceroute,
+    test_tcp_port,
 )
 from .widgets import (
     Card,
@@ -59,12 +64,41 @@ class NetworkWorker(QThread):
             self.completed.emit(report)
 
 
+class PortWorker(QThread):
+    completed = Signal(object)
+
+    def __init__(self, host: str, port: int, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._host = host
+        self._port = port
+
+    def run(self) -> None:
+        res = test_tcp_port(self._host, self._port)
+        if not self.isInterruptionRequested():
+            self.completed.emit(res)
+
+
+class TracerouteWorker(QThread):
+    completed = Signal(object)
+
+    def __init__(self, host: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._host = host
+
+    def run(self) -> None:
+        hops = run_traceroute(self._host)
+        if not self.isInterruptionRequested():
+            self.completed.emit(hops)
+
+
 class NetworkPage(QWidget):
     scan_completed = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._worker: NetworkWorker | None = None
+        self._port_worker: PortWorker | None = None
+        self._trace_worker: TracerouteWorker | None = None
         self._report: NetworkReport | None = None
 
         root = QVBoxLayout(self)
@@ -127,7 +161,29 @@ class NetworkPage(QWidget):
             chip.setCursor(Qt.CursorShape.PointingHandCursor)
             chip.clicked.connect(lambda _=False, host=sample: self._set_host_and_run(host))
             target_row.addWidget(chip)
+
+        self._port_input = QLineEdit("443")
+        self._port_input.setFixedWidth(74)
+        self._port_input.setMinimumHeight(36)
+        self._port_input.setValidator(QIntValidator(1, 65535, self))
+        target_row.addWidget(self._port_input)
+
+        self._port_btn = QPushButton("Test port")
+        self._port_btn.setObjectName("ghost")
+        self._port_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._port_btn.clicked.connect(self._run_port_test)
+        target_row.addWidget(self._port_btn)
+
+        self._trace_btn = QPushButton("Traceroute")
+        self._trace_btn.setObjectName("ghost")
+        self._trace_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._trace_btn.clicked.connect(self._run_traceroute)
+        target_row.addWidget(self._trace_btn)
+
         target_card.body.addLayout(target_row)
+        self._toolkit_result = label("", "mono", wrap=True)
+        self._toolkit_result.hide()
+        target_card.body.addWidget(self._toolkit_result)
         content.addWidget(target_card)
 
         # Verdict card --------------------------------------------------------
@@ -165,6 +221,12 @@ class NetworkPage(QWidget):
         self._adapters_card.body.addLayout(self._adapters_body)
         content.addWidget(self._adapters_card)
 
+        self._wifi_card = Card("Wi-Fi signal & active connections")
+        self._wifi_body = QVBoxLayout()
+        self._wifi_body.setSpacing(8)
+        self._wifi_card.body.addLayout(self._wifi_body)
+        content.addWidget(self._wifi_card)
+
         content.addStretch(1)
         self._render_empty()
 
@@ -189,6 +251,8 @@ class NetworkPage(QWidget):
         self._dns_body.addWidget(label("Waiting for DNS comparison…", "detail"))
         clear_layout(self._adapters_body)
         self._adapters_body.addWidget(label("Waiting for adapter inspection…", "detail"))
+        clear_layout(self._wifi_body)
+        self._wifi_body.addWidget(label("Waiting for Wi-Fi and socket summary…", "detail"))
 
     def run_check(self) -> None:
         if self._worker is not None and self._worker.isRunning():
@@ -226,6 +290,7 @@ class NetworkPage(QWidget):
         self._render_pings(report)
         self._render_dns(report)
         self._render_adapters(report)
+        self._render_wifi_and_connections(report)
 
     def _render_verdict(self, report: NetworkReport) -> None:
         clear_layout(self._verdict_body)
@@ -388,9 +453,94 @@ class NetworkPage(QWidget):
 
         QTimer.singleShot(1600, restore)
 
+    def _render_wifi_and_connections(self, report: NetworkReport) -> None:
+        clear_layout(self._wifi_body)
+        wifi = report.wifi
+        conn = report.connections
+        stats = QHBoxLayout()
+        stats.setSpacing(24)
+        if wifi.connected:
+            stats.addWidget(stat_pair("Wi-Fi SSID", wifi.ssid))
+            stats.addWidget(
+                stat_pair(
+                    "Signal", f"{wifi.signal_percent}%" if wifi.signal_percent is not None else "—"
+                )
+            )
+            stats.addWidget(
+                stat_pair("Channel / Radio", f"Ch {wifi.channel or '?'} · {wifi.radio_type or '—'}")
+            )
+        else:
+            stats.addWidget(stat_pair("Wi-Fi", "Not connected"))
+        stats.addWidget(stat_pair("Established TCP", str(conn.established)))
+        stats.addWidget(stat_pair("Listening ports", str(conn.listening)))
+        stats.addWidget(
+            stat_pair(
+                "Traffic (Rx / Tx)",
+                f"{format_bytes(conn.bytes_recv)} / {format_bytes(conn.bytes_sent)}",
+            )
+        )
+        stats.addStretch(1)
+        self._wifi_body.addLayout(stats)
+
+    def _run_port_test(self) -> None:
+        if self._port_worker is not None and self._port_worker.isRunning():
+            return
+        host = self._host_input.text().strip() or DEFAULT_DNS_TEST_HOST
+        port = int(self._port_input.text().strip() or "443")
+        self._port_btn.setEnabled(False)
+        self._toolkit_result.setText(f"Testing TCP {host}:{port}…")
+        self._toolkit_result.show()
+        worker = PortWorker(host, port, self)
+        worker.completed.connect(self._on_port_result)
+        worker.finished.connect(worker.deleteLater)
+        self._port_worker = worker
+        worker.start()
+
+    def _on_port_result(self, result: object) -> None:
+        self._port_worker = None
+        self._port_btn.setEnabled(True)
+        if not isinstance(result, PortCheckResult):
+            return
+        if result.reachable:
+            self._toolkit_result.setText(
+                f"TCP {result.host}:{result.port} is REACHABLE ({result.latency_ms} ms)"
+            )
+        else:
+            self._toolkit_result.setText(f"TCP {result.host}:{result.port} FAILED ({result.error})")
+
+    def _run_traceroute(self) -> None:
+        if self._trace_worker is not None and self._trace_worker.isRunning():
+            return
+        host = self._host_input.text().strip() or DEFAULT_DNS_TEST_HOST
+        self._trace_btn.setEnabled(False)
+        self._toolkit_result.setText(f"Running traceroute to {host} (up to 12 hops)…")
+        self._toolkit_result.show()
+        worker = TracerouteWorker(host, self)
+        worker.completed.connect(self._on_traceroute_result)
+        worker.finished.connect(worker.deleteLater)
+        self._trace_worker = worker
+        worker.start()
+
+    def _on_traceroute_result(self, hops: object) -> None:
+        self._trace_worker = None
+        self._trace_btn.setEnabled(True)
+        if not isinstance(hops, tuple) or not hops:
+            self._toolkit_result.setText("Traceroute returned no hops.")
+            return
+        lines = []
+        for hop in hops:
+            if not isinstance(hop, TracerouteHop):
+                continue
+            if hop.timed_out:
+                lines.append(f"#{hop.hop}: * (timed out)")
+            else:
+                rtts = "/".join(f"{ms:.0f}ms" for ms in hop.rtts_ms) or "—"
+                lines.append(f"#{hop.hop}: {hop.address} ({rtts})")
+        self._toolkit_result.setText("  |  ".join(lines))
+
     def shutdown(self) -> None:
-        worker = self._worker
-        if worker is not None and worker.isRunning():
-            worker.requestInterruption()
-            worker.quit()
-            worker.wait(3000)
+        for worker in (self._worker, self._port_worker, self._trace_worker):
+            if worker is not None and worker.isRunning():
+                worker.requestInterruption()
+                worker.quit()
+                worker.wait(2500)

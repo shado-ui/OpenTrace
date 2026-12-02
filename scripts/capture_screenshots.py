@@ -19,13 +19,24 @@ from PySide6.QtCore import QEventLoop, QTimer
 
 from opentrace.app import create_application
 from opentrace.drivers import DriverEntry, DriverReport
+from opentrace.health import (
+    BatteryHealth,
+    DiskHealth,
+    ServiceEntry,
+    StartupItem,
+    SystemHealthReport,
+    UsbDevice,
+)
 from opentrace.network import (
     AdapterInfo,
+    ConnectionSummary,
     DnsCheck,
     NetworkReport,
     NetworkVerdict,
     PingStats,
+    WifiInfo,
 )
+from opentrace.plugins import PluginCheckResult
 from opentrace.ui.main_window import MainWindow
 
 OUTPUT = Path(__file__).resolve().parents[1] / "docs" / "screenshots"
@@ -91,7 +102,71 @@ def _sample_network_report() -> NetworkReport:
         pings=pings,
         dns_checks=dns_checks,
         verdict=verdict,
+        wifi=WifiInfo(connected=False),
+        connections=ConnectionSummary(
+            established=18,
+            listening=12,
+            time_wait=3,
+            bytes_sent=128 * 1024 * 1024,
+            bytes_recv=840 * 1024 * 1024,
+        ),
     )
+
+
+def _sample_health_report() -> tuple[SystemHealthReport, tuple[PluginCheckResult, ...]]:
+    report = SystemHealthReport(
+        disks=(
+            DiskHealth(
+                name="Samsung SSD 990 PRO 2TB",
+                media_type="SSD",
+                bus_type="NVMe",
+                size_bytes=2000 * 1024**3,
+                health_status="Healthy",
+                operational_status="OK",
+                temperature_c=41,
+                wear_percent=2,
+                power_on_hours=418,
+                status="live",
+            ),
+            DiskHealth(
+                name="WD Blue 2TB SATA",
+                media_type="HDD",
+                bus_type="SATA",
+                size_bytes=2000 * 1024**3,
+                health_status="Healthy",
+                operational_status="OK",
+                temperature_c=35,
+                power_on_hours=3120,
+                status="live",
+            ),
+        ),
+        battery=BatteryHealth(present=False),
+        startup_items=(
+            StartupItem("OpenTrace", r'"D:\Apps\OpenTrace.exe" --tray', "HKCU Run"),
+            StartupItem(
+                "SecurityHealth", r"%windir%\system32\SecurityHealthSystray.exe", "HKLM Run"
+            ),
+        ),
+        services=(
+            ServiceEntry("Dhcp", "DHCP Client", "Running", "Auto", flagged=False),
+            ServiceEntry("Dnscache", "DNS Client", "Running", "Auto", flagged=False),
+            ServiceEntry("wuauserv", "Windows Update", "Stopped", "Manual", flagged=False),
+        ),
+        usb_devices=(
+            UsbDevice("USB Root Hub (USB 3.0)", "Microsoft", "OK", 0, "USB\\ROOT_HUB30"),
+            UsbDevice("USB Audio Interface", "Focusrite", "OK", 0, "USB\\VID_1235"),
+        ),
+    )
+    plugins = (
+        PluginCheckResult(
+            plugin_id="hosts-file-check",
+            name="Hosts File Sanity Check",
+            version="1.0.0",
+            status="live",
+            summary="0 custom hosts mapping(s) active.",
+        ),
+    )
+    return report, plugins
 
 
 def _sample_driver_report() -> DriverReport:
@@ -192,6 +267,15 @@ def main() -> int:
         overview = window.grab()
         overview.save(str(OUTPUT / "overview.png"))
         print(f"saved {OUTPUT / 'overview.png'} ({overview.width()}x{overview.height()})")
+
+        window.resize(1240, 960)
+        window.select_page("health", auto_scan=False)
+        health_report, health_plugins = _sample_health_report()
+        window._health.apply_report(health_report, health_plugins)
+        wait(400)
+        health = window.grab()
+        health.save(str(OUTPUT / "health.png"))
+        print(f"saved {OUTPUT / 'health.png'} ({health.width()}x{health.height()})")
 
         window.resize(1240, 1030)
         wait(400)

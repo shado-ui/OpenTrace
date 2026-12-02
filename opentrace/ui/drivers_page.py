@@ -6,8 +6,8 @@ import contextlib
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor, QGuiApplication
+from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
@@ -23,7 +23,14 @@ from PySide6.QtWidgets import (
 )
 
 from .. import theme
-from ..drivers import DriverEntry, DriverReport, collect_drivers, format_drivers_report
+from ..drivers import (
+    DriverEntry,
+    DriverReport,
+    collect_drivers,
+    format_drivers_report,
+    vendor_support_url,
+)
+from ..verify import verify_drivers
 from .widgets import Card, clear_layout, label, page_header, pill, stat_pair
 
 _STATUS_COLORS = {
@@ -331,6 +338,38 @@ class DriversPage(QWidget):
             self._detail_body.addWidget(
                 label(f"Device ID: {entry.device_id}", "mono", wrap=True, selectable=True)
             )
+
+        actions = QHBoxLayout()
+        actions.setSpacing(8)
+        vendor = vendor_support_url(entry.manufacturer, entry.name)
+        if vendor is not None:
+            vendor_label, vendor_url = vendor
+            vendor_btn = QPushButton(f"Official downloads: {vendor_label}")
+            vendor_btn.setObjectName("ghost")
+            vendor_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            vendor_btn.clicked.connect(
+                lambda _=False, u=vendor_url: QDesktopServices.openUrl(QUrl(u))
+            )
+            actions.addWidget(vendor_btn)
+
+        verify_btn = QPushButton("Verify device status")
+        verify_btn.setObjectName("ghost")
+        verify_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        verify_result = label("", "detail", wrap=True)
+        verify_btn.clicked.connect(
+            lambda _=False, target=entry.device_id or entry.name, out=verify_result: (
+                self._verify_selected(target, out)
+            )
+        )
+        actions.addWidget(verify_btn)
+        actions.addStretch(1)
+        self._detail_body.addLayout(actions)
+        self._detail_body.addWidget(verify_result)
+
+    def _verify_selected(self, target: str, output_label) -> None:
+        res = verify_drivers(target)
+        prefix = "RESOLVED" if res.resolved else "STILL FAILING"
+        output_label.setText(f"[{prefix}] {res.headline} — {res.detail}")
 
     def _copy_report(self) -> None:
         if self._report is None:

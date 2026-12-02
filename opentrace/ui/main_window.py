@@ -2,13 +2,22 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from datetime import datetime
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QRadialGradient, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QDialog,
+    QFileDialog,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMainWindow,
+    QMessageBox,
     QPushButton,
     QStackedWidget,
     QVBoxLayout,
@@ -16,9 +25,12 @@ from PySide6.QtWidgets import (
 )
 
 from .. import REPO_URL, __version__, theme
+from ..report import collect_diagnostic_bundle, render_html_report
+from ..search import GlobalSearchHit, global_search
 from .analyzer_page import AnalyzerPage
 from .drivers_page import DriversPage
 from .fixes_page import FixesPage
+from .health_page import HealthPage
 from .network_page import NetworkPage
 from .overview import OverviewPage
 from .widgets import LogoMark, label
@@ -49,6 +61,54 @@ class AuroraBackground(QWidget):
         painter.fillRect(self.rect(), teal)
 
 
+class FullReportWorker(QThread):
+    completed = Signal(str)
+
+    def run(self) -> None:
+        bundle = collect_diagnostic_bundle(include_network=True, redact_hostname=True)
+        html_doc = render_html_report(bundle)
+        if not self.isInterruptionRequested():
+            self.completed.emit(html_doc)
+
+
+class GlobalSearchDialog(QDialog):
+    def __init__(self, fixes_page: FixesPage, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Search OpenTrace")
+        self.setMinimumSize(540, 400)
+        self._fixes_page = fixes_page
+        self.selected_hit: GlobalSearchHit | None = None
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(10)
+
+        self._input = QLineEdit()
+        self._input.setPlaceholderText("Search error codes, symptoms, and fix guides…")
+        self._input.textChanged.connect(self._update_results)
+        layout.addWidget(self._input)
+
+        self._list = QListWidget()
+        self._list.setObjectName("fixList")
+        self._list.itemActivated.connect(self._choose_item)
+        layout.addWidget(self._list, 1)
+
+    def _update_results(self, query: str) -> None:
+        self._list.clear()
+        for hit in global_search(query, library=self._fixes_page._library):
+            item = QListWidgetItem(f"{hit.title}\n{hit.subtitle}")
+            item.setData(Qt.ItemDataRole.UserRole, hit)
+            self._list.addItem(item)
+        if self._list.count() > 0:
+            self._list.setCurrentRow(0)
+
+    def _choose_item(self, item: QListWidgetItem) -> None:
+        hit = item.data(Qt.ItemDataRole.UserRole)
+        if isinstance(hit, GlobalSearchHit):
+            self.selected_hit = hit
+            self.accept()
+
+
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
@@ -73,14 +133,18 @@ class MainWindow(QMainWindow):
         shell.addWidget(content, 1)
 
         self._overview = OverviewPage()
+        self._health = HealthPage()
         self._analyzer = AnalyzerPage()
         self._network = NetworkPage()
         self._drivers = DriversPage()
         self._fixes = FixesPage()
         self._drivers_auto_scanned = False
+        self._health_auto_scanned = False
+        self._report_worker: FullReportWorker | None = None
 
         self._pages: dict[str, QWidget] = {
             "overview": self._overview,
+            "health": self._health,
             "analyzer": self._analyzer,
             "network": self._network,
             "drivers": self._drivers,
@@ -92,12 +156,16 @@ class MainWindow(QMainWindow):
         self._overview.diagnose_requested.connect(self.show_analysis)
         self.static_ready = self._overview.static_loaded
 
+        search_shortcut = QShortcut(QKeySequence("Ctrl+K"), self)
+        search_shortcut.activated.connect(self._open_search)
         self._shortcuts = [
             self._bind_nav_shortcut("Ctrl+1", "overview"),
-            self._bind_nav_shortcut("Ctrl+2", "analyzer"),
-            self._bind_nav_shortcut("Ctrl+3", "network"),
-            self._bind_nav_shortcut("Ctrl+4", "drivers"),
-            self._bind_nav_shortcut("Ctrl+5", "fixes"),
+            self._bind_nav_shortcut("Ctrl+2", "health"),
+            self._bind_nav_shortcut("Ctrl+3", "analyzer"),
+            self._bind_nav_shortcut("Ctrl+4", "network"),
+            self._bind_nav_shortcut("Ctrl+5", "drivers"),
+            self._bind_nav_shortcut("Ctrl+6", "fixes"),
+            search_shortcut,
         ]
 
         self._select("overview")
@@ -137,19 +205,40 @@ class MainWindow(QMainWindow):
         self._nav_group.setExclusive(True)
 
         self._nav_overview = self._add_nav(layout, "Overview", "overview", 0, "Ctrl+1")
-        self._nav_analyzer = self._add_nav(layout, "Error analyzer", "analyzer", 1, "Ctrl+2")
-        self._nav_network = self._add_nav(layout, "Network diagnostics", "network", 2, "Ctrl+3")
-        self._nav_drivers = self._add_nav(layout, "Driver checker", "drivers", 3, "Ctrl+4")
+        self._nav_health = self._add_nav(layout, "System health", "health", 1, "Ctrl+2")
+        self._nav_analyzer = self._add_nav(layout, "Error analyzer", "analyzer", 2, "Ctrl+3")
+        self._nav_network = self._add_nav(layout, "Network diagnostics", "network", 3, "Ctrl+4")
+        self._nav_drivers = self._add_nav(layout, "Driver checker", "drivers", 4, "Ctrl+5")
 
         layout.addSpacing(12)
         layout.addWidget(label("KNOWLEDGE", "navSection"))
         layout.addSpacing(2)
-        self._nav_fixes = self._add_nav(layout, "Fix library", "fixes", 4, "Ctrl+5")
+        self._nav_fixes = self._add_nav(layout, "Fix library", "fixes", 5, "Ctrl+6")
 
-        self._nav_ids = {0: "overview", 1: "analyzer", 2: "network", 3: "drivers", 4: "fixes"}
+        self._nav_ids = {
+            0: "overview",
+            1: "health",
+            2: "analyzer",
+            3: "network",
+            4: "drivers",
+            5: "fixes",
+        }
         self._nav_group.idClicked.connect(lambda index: self._select(self._nav_ids[index]))
 
         layout.addStretch(1)
+
+        search_btn = QPushButton("Search  (Ctrl+K)")
+        search_btn.setObjectName("ghost")
+        search_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        search_btn.clicked.connect(self._open_search)
+        layout.addWidget(search_btn)
+
+        self._report_btn = QPushButton("Full HTML report")
+        self._report_btn.setObjectName("primary")
+        self._report_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._report_btn.clicked.connect(self._export_full_report)
+        layout.addWidget(self._report_btn)
+        layout.addSpacing(6)
         layout.addWidget(self._line())
         layout.addSpacing(6)
         note = label(
@@ -205,9 +294,52 @@ class MainWindow(QMainWindow):
         button = self._nav_buttons.get(page_id)
         if button is not None:
             button.setChecked(True)
+        if auto_scan and page_id == "health" and not self._health_auto_scanned:
+            self._health_auto_scanned = True
+            self._health.scan()
         if auto_scan and page_id == "drivers" and not self._drivers_auto_scanned:
             self._drivers_auto_scanned = True
             self._drivers.scan()
+
+    def _open_search(self) -> None:
+        dialog = GlobalSearchDialog(self._fixes, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.selected_hit is not None:
+            hit = dialog.selected_hit
+            if hit.kind == "error":
+                self.show_analysis(hit.title)
+            else:
+                self._fixes.reload(select_id=hit.item_id)
+                self._select("fixes")
+
+    def _export_full_report(self) -> None:
+        if self._report_worker is not None and self._report_worker.isRunning():
+            return
+        self._report_btn.setEnabled(False)
+        self._report_btn.setText("Building report…")
+        worker = FullReportWorker(self)
+        worker.completed.connect(self._on_report_ready)
+        worker.finished.connect(worker.deleteLater)
+        self._report_worker = worker
+        worker.start()
+
+    def _on_report_ready(self, html_doc: str) -> None:
+        self._report_worker = None
+        self._report_btn.setEnabled(True)
+        self._report_btn.setText("Full HTML report")
+        default_name = f"opentrace-report-{datetime.now().strftime('%Y%m%d-%H%M%S')}.html"
+        path_str, _ = QFileDialog.getSaveFileName(
+            self,
+            "Save One-Click Diagnostic Report",
+            default_name,
+            "HTML Report (*.html)",
+        )
+        if path_str:
+            Path(path_str).write_text(html_doc, encoding="utf-8")
+            QMessageBox.information(
+                self,
+                "Diagnostic report saved",
+                f"Shareable HTML diagnostic report written to:\n{path_str}",
+            )
 
     def show_analysis(self, text: str) -> None:
         self._analyzer.run_analysis(text)
@@ -221,6 +353,12 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         self._overview.shutdown()
+        self._health.shutdown()
+        self._analyzer.shutdown()
         self._network.shutdown()
         self._drivers.shutdown()
+        if self._report_worker is not None and self._report_worker.isRunning():
+            self._report_worker.requestInterruption()
+            self._report_worker.quit()
+            self._report_worker.wait(2500)
         super().closeEvent(event)

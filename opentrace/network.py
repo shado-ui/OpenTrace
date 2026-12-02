@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+import psutil
+
 from .hardware import CREATE_NO_WINDOW, run_powershell_json
 
 _VPN_HINTS = (
@@ -108,6 +110,43 @@ class NetworkVerdict:
 
 
 @dataclass(frozen=True)
+class WifiInfo:
+    connected: bool = False
+    ssid: str = ""
+    signal_percent: int | None = None
+    radio_type: str = ""
+    channel: str = ""
+    rx_rate_mbps: str = ""
+    tx_rate_mbps: str = ""
+
+
+@dataclass(frozen=True)
+class PortCheckResult:
+    host: str
+    port: int
+    reachable: bool
+    latency_ms: float | None = None
+    error: str = ""
+
+
+@dataclass(frozen=True)
+class TracerouteHop:
+    hop: int
+    address: str
+    rtts_ms: tuple[float, ...] = field(default_factory=tuple)
+    timed_out: bool = False
+
+
+@dataclass(frozen=True)
+class ConnectionSummary:
+    established: int = 0
+    listening: int = 0
+    time_wait: int = 0
+    bytes_sent: int = 0
+    bytes_recv: int = 0
+
+
+@dataclass(frozen=True)
 class NetworkReport:
     target_host: str
     adapters: tuple[AdapterInfo, ...] = field(default_factory=tuple)
@@ -116,6 +155,8 @@ class NetworkReport:
     verdict: NetworkVerdict = field(
         default_factory=lambda: NetworkVerdict("info", "Not scanned yet", "")
     )
+    wifi: WifiInfo = field(default_factory=WifiInfo)
+    connections: ConnectionSummary = field(default_factory=ConnectionSummary)
     collected_at: datetime = field(default_factory=datetime.now)
 
     @property
@@ -698,7 +739,149 @@ def run_network_diagnostics(
         pings=tuple(pings),
         dns_checks=tuple(dns_checks),
         verdict=verdict,
+        wifi=collect_wifi_info(),
+        connections=collect_connection_summary(),
     )
+
+
+def parse_wifi_output(output: str) -> WifiInfo:
+    """Parse `netsh wlan show interfaces` output."""
+    text = output or ""
+    if ("state" not in text.lower() or "disconnected" in text.lower()) and not re.search(
+        r"State\s*:\s*connected", text, re.IGNORECASE
+    ):
+        return WifiInfo(connected=False)
+
+    def _field(pattern: str) -> str:
+        match = re.search(pattern, text, re.IGNORECASE | re.MULTILINE)
+        return match.group(1).strip() if match else ""
+
+    ssid = _field(r"^\s*SSID\s*:\s*(.+)$")
+    signal_raw = _field(r"^\s*Signal\s*:\s*(\d+)%")
+    radio = _field(r"^\s*Radio type\s*:\s*(.+)$")
+    channel = _field(r"^\s*Channel\s*:\s*(.+)$")
+    rx = _field(r"^\s*Receive rate \(Mbps\)\s*:\s*(.+)$")
+    tx = _field(r"^\s*Transmit rate \(Mbps\)\s*:\s*(.+)$")
+    return WifiInfo(
+        connected=bool(ssid),
+        ssid=ssid,
+        signal_percent=int(signal_raw) if signal_raw.isdigit() else None,
+        radio_type=radio,
+        channel=channel,
+        rx_rate_mbps=rx,
+        tx_rate_mbps=tx,
+    )
+
+
+def collect_wifi_info() -> WifiInfo:
+    try:
+        result = subprocess.run(
+            ["netsh", "wlan", "show", "interfaces"],
+            capture_output=True,
+            check=False,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=5,
+            creationflags=CREATE_NO_WINDOW,
+        )
+        return parse_wifi_output(result.stdout or "")
+    except Exception:
+        return WifiInfo(connected=False)
+
+
+def collect_connection_summary() -> ConnectionSummary:
+    established = 0
+    listening = 0
+    time_wait = 0
+    try:
+        for conn in psutil.net_connections(kind="inet"):
+            if conn.status == psutil.CONN_ESTABLISHED:
+                established += 1
+            elif conn.status == psutil.CONN_LISTEN:
+                listening += 1
+            elif conn.status == psutil.CONN_TIME_WAIT:
+                time_wait += 1
+    except Exception:
+        pass
+
+    bytes_sent = 0
+    bytes_recv = 0
+    try:
+        io = psutil.net_io_counters()
+        if io is not None:
+            bytes_sent = int(io.bytes_sent)
+            bytes_recv = int(io.bytes_recv)
+    except Exception:
+        pass
+    return ConnectionSummary(
+        established=established,
+        listening=listening,
+        time_wait=time_wait,
+        bytes_sent=bytes_sent,
+        bytes_recv=bytes_recv,
+    )
+
+
+def test_tcp_port(host: str, port: int, timeout: float = 2.0) -> PortCheckResult:
+    """Test whether a TCP port on a host accepts connections."""
+    clean_host = sanitize_hostname(host)
+    start = time.perf_counter()
+    try:
+        with socket.create_connection((clean_host, int(port)), timeout=timeout):
+            elapsed = round((time.perf_counter() - start) * 1000, 1)
+            return PortCheckResult(
+                host=clean_host,
+                port=int(port),
+                reachable=True,
+                latency_ms=elapsed,
+            )
+    except OSError as exc:
+        return PortCheckResult(
+            host=clean_host,
+            port=int(port),
+            reachable=False,
+            error=str(exc),
+        )
+
+
+def parse_tracert_output(output: str) -> tuple[TracerouteHop, ...]:
+    hops: list[TracerouteHop] = []
+    for line in (output or "").splitlines():
+        match = re.match(r"^\s*(\d+)\s+(.+)$", line)
+        if not match:
+            continue
+        hop_num = int(match.group(1))
+        rest = match.group(2).strip()
+        if "request timed out" in rest.lower():
+            hops.append(TracerouteHop(hop=hop_num, address="*", timed_out=True))
+            continue
+        rtts = tuple(
+            0.5 if m.group(1) == "<" else float(m.group(2))
+            for m in re.finditer(r"(<)?\s*(\d+(?:\.\d+)?)\s*ms", rest, re.IGNORECASE)
+        )
+        addr_match = re.search(r"([0-9a-fA-F:.]{3,})\s*$", rest)
+        addr = addr_match.group(1) if addr_match else rest
+        hops.append(TracerouteHop(hop=hop_num, address=addr, rtts_ms=rtts, timed_out=False))
+    return tuple(hops)
+
+
+def run_traceroute(host: str, max_hops: int = 12) -> tuple[TracerouteHop, ...]:
+    clean_host = sanitize_hostname(host)
+    try:
+        result = subprocess.run(
+            ["tracert", "-d", "-h", str(max_hops), "-w", "700", clean_host],
+            capture_output=True,
+            check=False,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=25,
+            creationflags=CREATE_NO_WINDOW,
+        )
+        return parse_tracert_output(result.stdout or "")
+    except Exception:
+        return ()
 
 
 def format_network_report(report: NetworkReport) -> str:

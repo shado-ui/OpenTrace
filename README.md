@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-2dd4bf.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-5b8cff.svg)](https://www.python.org/)
 [![Platform: Windows](https://img.shields.io/badge/platform-Windows-0b0e14.svg)](#requirements)
-[![Version: 0.3.0](https://img.shields.io/badge/version-0.3.0-5b8cff.svg)](#roadmap)
+[![Version: 0.4.0](https://img.shields.io/badge/version-0.4.0-5b8cff.svg)](#roadmap)
 
 ![OpenTrace system overview](docs/screenshots/overview.png)
 
@@ -18,20 +18,26 @@ Fixing a PC usually means opening fifteen browser tabs, guessing which Reddit th
 - **Pinpoint network & driver faults.** Compare Windows DNS against public resolvers, measure gateway/internet packet loss, and spot Device Manager errors or aged drivers.
 - **Keep fixes offline.** Browse and add troubleshooting guides in a local SQLite library. No account, no telemetry, no uploads.
 
-## What works in v0.3
+## What works in v0.4
 
 | Area | Status |
 | --- | --- |
-| Dark desktop UI (PySide6) with `Ctrl+1..5` navigation | Working |
-| Live CPU load, cores, clock speed | Working |
-| Live memory usage and availability | Working |
-| Storage usage across fixed volumes | Working |
-| GPU inventory: name, driver, VRAM, driver date | Working |
-| Windows edition, version, build, architecture, uptime | Working |
-| Error analyzer with 40 common Windows errors | Working |
-| Network diagnostics: adapters, VPN detection, ping loss/jitter, DNS comparison | Working |
-| Driver checker: PnP inventory, Device Manager error codes, Markdown export | Working |
+| Dark desktop UI (PySide6) with `Ctrl+1..6` navigation & `Ctrl+K` global search | Working |
+| Live CPU load, cores, clock speed, memory, storage, GPU, Windows info | Working |
+| System health: Disk SMART/temp/wear, battery health/cycles, startup apps, stopped auto services, USB | Working |
+| Error analyzer (40 rules), drag & drop `.log` grouping, Windows Event Viewer, PE missing-DLL check | Working |
+| Fix verification: re-tests DNS, network, services, or Device Manager errors after applying a fix | Working |
+| Network toolkit: adapters, VPN detection, ping loss/jitter, UDP DNS, Wi-Fi signal, TCP port check, traceroute | Working |
+| Driver checker: PnP inventory, Device Manager error codes, official vendor links, Markdown export | Working |
 | Fix library: SQLite-backed search, local guides, voting, GitHub PR export | Working |
+| One-click HTML diagnostic report & local Python plugin loader | Working |
+
+### System health & one-click HTML report
+
+- **System health** reads `Get-PhysicalDisk` / `Get-StorageReliabilityCounter` (health, temperature, SSD wear, power-on hours), battery capacity/wear/cycle count, `HKCU`/`HKLM` Run startup items, `Win32_Service` (highlighting automatic services that stopped unexpectedly), USB devices, and custom plugins in `%LOCALAPPDATA%\OpenTrace\plugins`.
+- **Full HTML report** gathers hardware, disk/battery health, flagged drivers, network checks, stopped auto services, and recent critical Event Viewer entries into one self-contained, hostname-redacted `.html` file.
+
+![OpenTrace system health](docs/screenshots/health.png)
 
 ### Error analyzer coverage
 
@@ -107,18 +113,25 @@ The tests cover error matching, fallback behavior, and the formatting helpers.
 ```text
 opentrace/
   analyzer.py        Local error knowledge base (40 entries) and matcher
-  drivers.py         PnP driver inventory, error code flags, Markdown export
+  drivers.py         PnP driver inventory, error code flags, vendor links, export
+  events.py          Event Viewer reader, smart log grouping, PE DLL checker
   fix_library.py     SQLite-backed local & community troubleshooting guides
   hardware.py        psutil + Windows CIM collectors
-  network.py         Adapter, ping loss/jitter, UDP DNS checks, verdict engine
+  health.py          Disk SMART, battery health, startup apps, services, USB
+  network.py         Adapters, ping loss/jitter, UDP DNS, Wi-Fi, port check, tracert
+  plugins.py         Local Python diagnostic plugin loader
+  report.py          One-click self-contained HTML diagnostic report builder
+  search.py          Global search across error rules and fix library
   theme.py           Dark palette and Qt stylesheet
+  verify.py          Fix verification engine (DNS, network, drivers, services)
   app.py             Application bootstrap, icon, dark title bar
   ui/
-    main_window.py   Sidebar, shortcuts (Ctrl+1..5), and page stack
+    main_window.py   Sidebar, Ctrl+1..6, Ctrl+K search, HTML report export
     overview.py      Live hardware dashboard
-    analyzer_page.py Error input and diagnosis view
-    network_page.py  Network diagnostics UI
-    drivers_page.py  Driver inventory table, inspector, and export
+    health_page.py   Disk SMART, battery, services, startup, USB, plugins UI
+    analyzer_page.py Error input, log drop, Event Viewer, PE check, verify UI
+    network_page.py  Network diagnostics & toolkit UI
+    drivers_page.py  Driver inventory table, inspector, vendor links, export
     fixes_page.py    Searchable SQLite fix library UI + Add Fix dialog
 scripts/
   capture_screenshots.py
@@ -127,7 +140,9 @@ tests/
   test_analyzer.py
   test_drivers.py
   test_fix_library.py
+  test_health_and_events.py
   test_network.py
+  test_report_and_plugins.py
 .github/workflows/
   ci.yml             Ruff + unittest verification on Windows
   release.yml        Tag-triggered PyInstaller build & release
