@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-2dd4bf.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-5b8cff.svg)](https://www.python.org/)
 [![Platform: Windows](https://img.shields.io/badge/platform-Windows-0b0e14.svg)](#requirements)
-[![Status: alpha](https://img.shields.io/badge/status-alpha-f5b544.svg)](#roadmap)
+[![Version: 0.3.0](https://img.shields.io/badge/version-0.3.0-5b8cff.svg)](#roadmap)
 
 ![OpenTrace system overview](docs/screenshots/overview.png)
 
@@ -15,36 +15,53 @@ Fixing a PC usually means opening fifteen browser tabs, guessing which Reddit th
 
 - **See the machine first.** Live CPU, memory, storage, GPU, and Windows details without digging through Settings.
 - **Translate the error.** Paste a stop code or crash message and get a short explanation, likely causes, and ordered fixes.
-- **Stay local.** No account, no telemetry, no uploads. The scanner and analyzer run on your PC.
+- **Pinpoint network & driver faults.** Compare Windows DNS against public resolvers, measure gateway/internet packet loss, and spot Device Manager errors or aged drivers.
+- **Keep fixes offline.** Browse and add troubleshooting guides in a local SQLite library. No account, no telemetry, no uploads.
 
-## What works in v0.1
+## What works in v0.3
 
 | Area | Status |
 | --- | --- |
-| Dark desktop UI (PySide6) | Working |
+| Dark desktop UI (PySide6) with `Ctrl+1..5` navigation | Working |
 | Live CPU load, cores, clock speed | Working |
 | Live memory usage and availability | Working |
 | Storage usage across fixed volumes | Working |
 | GPU inventory: name, driver, VRAM, driver date | Working |
 | Windows edition, version, build, architecture, uptime | Working |
-| Error analyzer with 30 common Windows errors | Working |
-| Network diagnostics | Planned for v0.2 |
-| Driver checker | Planned for v0.2 |
-| Community fix library (SQLite) | Planned for v0.3 |
+| Error analyzer with 40 common Windows errors | Working |
+| Network diagnostics: adapters, VPN detection, ping loss/jitter, DNS comparison | Working |
+| Driver checker: PnP inventory, Device Manager error codes, Markdown export | Working |
+| Fix library: SQLite-backed search, local guides, voting, GitHub PR export | Working |
 
 ### Error analyzer coverage
 
-The local knowledge base currently covers 30 entries, including:
+The local knowledge base currently covers 40 entries, including:
 
 - `0xc0000005` access violations, `IRQL_NOT_LESS_OR_EQUAL`, `PAGE_FAULT_IN_NONPAGED_AREA`
-- `CRITICAL_PROCESS_DIED`, `WHEA_UNCORRECTABLE_ERROR`, `DPC_WATCHDOG_VIOLATION`
-- `0xc000007b`, `0xc0000142`, missing Visual C++ / DirectX runtimes
-- `0x80070005`, `0x80004005`, Windows Update and component-store failures
-- DNS, connection timeout, and browser network errors
+- `CRITICAL_PROCESS_DIED`, `WHEA_UNCORRECTABLE_ERROR`, `DPC_WATCHDOG_VIOLATION`, `CLOCK_WATCHDOG_TIMEOUT`
+- `VIDEO_TDR_FAILURE`, `VIDEO_DXGKRNL_FATAL_ERROR`, `BAD_SYSTEM_CONFIG_INFO`, `UNMOUNTABLE_BOOT_VOLUME`
+- `0xc000007b`, `0xc0000142`, `0xc0000135`, missing Visual C++ / DirectX / .NET runtimes
+- `0x80070005`, `0x80004005`, `0x80070422`, `0x80070643`, Windows Update and component-store failures
+- DNS, TLS certificate/clock mismatch, WSL2/Hyper-V (`0x80370102`), USB Code 43, and browser network errors
 
 Each match returns a severity, a summary, likely causes, and numbered fixes. Unknown messages get a fallback checklist and a link to submit the error.
 
 ![OpenTrace error analyzer](docs/screenshots/analyzer.png)
+
+### Network diagnostics & Driver checker
+
+- **Network diagnostics** inspects active adapters and VPN tunnels, samples gateway and public-IP (`1.1.1.1`, `8.8.8.8`) latency, jitter, and packet loss, compares Windows' system resolver against Cloudflare, Google, and Quad9 over UDP, and prints a plain-English verdict.
+- **Driver checker** scans `Win32_PnPSignedDriver` and `Win32_PnPEntity` error codes, highlights Device Manager failures (Code 10, 28, 43, 52, etc.), unsigned drivers, and aged non-Microsoft hardware drivers, and exports a clean Markdown report.
+
+![OpenTrace network diagnostics](docs/screenshots/network.png)
+
+![OpenTrace driver checker](docs/screenshots/drivers.png)
+
+### Fix library (SQLite)
+
+Ships with 16 curated troubleshooting guides stored in a local SQLite database (`%LOCALAPPDATA%\OpenTrace\fix_library.db`, overridable via `OPENTRACE_DATA_DIR`). Search by error code or symptom, record upvotes / `"This worked"` confirmations, add your own local fixes, or copy formatted Markdown for a GitHub PR or issue.
+
+![OpenTrace fix library](docs/screenshots/fixes.png)
 
 ## Requirements
 
@@ -89,31 +106,42 @@ The tests cover error matching, fallback behavior, and the formatting helpers.
 
 ```text
 opentrace/
-  analyzer.py        Local error knowledge base and matcher
+  analyzer.py        Local error knowledge base (40 entries) and matcher
+  drivers.py         PnP driver inventory, error code flags, Markdown export
+  fix_library.py     SQLite-backed local & community troubleshooting guides
   hardware.py        psutil + Windows CIM collectors
+  network.py         Adapter, ping loss/jitter, UDP DNS checks, verdict engine
   theme.py           Dark palette and Qt stylesheet
   app.py             Application bootstrap, icon, dark title bar
   ui/
-    main_window.py   Sidebar and page stack
+    main_window.py   Sidebar, shortcuts (Ctrl+1..5), and page stack
     overview.py      Live hardware dashboard
     analyzer_page.py Error input and diagnosis view
-    placeholder.py   Roadmap pages
+    network_page.py  Network diagnostics UI
+    drivers_page.py  Driver inventory table, inspector, and export
+    fixes_page.py    Searchable SQLite fix library UI + Add Fix dialog
 scripts/
   capture_screenshots.py
   make_icon.py
 tests/
   test_analyzer.py
+  test_drivers.py
+  test_fix_library.py
+  test_network.py
+.github/workflows/
+  ci.yml             Ruff + unittest verification on Windows
+  release.yml        Tag-triggered PyInstaller build & release
 ```
 
 ## Privacy
 
-OpenTrace does not include analytics, crash reporting, or a network client. Hardware data is collected locally. The only external process calls are read-only Windows tools (`powershell` for CIM and `nvidia-smi` when installed). Nothing is written outside the app folder except when you explicitly copy or save something.
+OpenTrace does not include analytics, crash reporting, or a telemetry client. Hardware, driver, and error analysis data stays local. The only external process calls are read-only built-in Windows tools (`powershell` for CIM/NetTCPIP, `ping`, and `nvidia-smi` when installed). Network diagnostics only performs pings and DNS queries when you explicitly click **Run check**. Nothing is written outside the app/local data folder except when you explicitly copy or export a report.
 
 ## Roadmap
 
-- **v0.2** — Network diagnostics (DNS, latency, packet loss, adapter checks) and a driver inventory with outdated-driver hints.
-- **v0.3** — SQLite-backed community fix library with search, review, and PR-based contributions.
-- **Later** — Exportable diagnostic reports, more error coverage, signed releases, and localization.
+- **v0.2 (done)** — Network diagnostics (DNS comparison, latency/jitter, packet loss, adapter & VPN checks) and Driver checker (PnP inventory, Device Manager error codes, Markdown export).
+- **v0.3 (done)** — SQLite-backed Fix library with search, local guide creation, upvotes / `"This worked"` tracking, and GitHub PR Markdown export.
+- **Later** — Signed releases, more error coverage, SMART disk health details, and localization.
 
 ## Contributing
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QRadialGradient
+from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QRadialGradient, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup,
     QHBoxLayout,
@@ -17,8 +17,10 @@ from PySide6.QtWidgets import (
 
 from .. import REPO_URL, __version__, theme
 from .analyzer_page import AnalyzerPage
+from .drivers_page import DriversPage
+from .fixes_page import FixesPage
+from .network_page import NetworkPage
 from .overview import OverviewPage
-from .placeholder import PlaceholderPage
 from .widgets import LogoMark, label
 
 
@@ -60,6 +62,7 @@ class MainWindow(QMainWindow):
         shell.setContentsMargins(0, 0, 0, 0)
         shell.setSpacing(0)
 
+        self._nav_buttons: dict[str, QPushButton] = {}
         shell.addWidget(self._build_sidebar())
 
         content = AuroraBackground()
@@ -71,57 +74,38 @@ class MainWindow(QMainWindow):
 
         self._overview = OverviewPage()
         self._analyzer = AnalyzerPage()
-        network = PlaceholderPage(
-            "Network diagnostics",
-            "Find out whether the problem is DNS, connectivity, latency, or the remote service.",
-            "A guided network check that runs ping, DNS resolution, traceroute, and adapter "
-            "inspection, then explains the results in plain language.",
-            (
-                "DNS resolution and cache checks against multiple resolvers",
-                "Packet loss and latency sampling over a short window",
-                "Gateway, adapter, and VPN detection",
-                "Plain-English verdict with the next step to try",
-            ),
-        )
-        drivers = PlaceholderPage(
-            "Driver checker",
-            "Spot drivers that are old, failing, or known to cause instability.",
-            "A read-only inventory of installed drivers with versions and dates, compared "
-            "against vendor release information to highlight likely candidates.",
-            (
-                "Inventory of GPU, chipset, network, and storage drivers",
-                "Driver date and version comparison against vendor releases",
-                "Flags for devices reporting errors in Device Manager",
-                "Exportable report for support threads",
-            ),
-        )
-        fixes = PlaceholderPage(
-            "Fix library",
-            "Community-submitted troubleshooting guides, organized by symptom.",
-            "A searchable library of fixes contributed through pull requests. Each entry "
-            "links the symptom, the cause, and the steps that actually worked.",
-            (
-                "Search by error code, symptom, or device",
-                "Reviewed entries with a clear cause and step-by-step fix",
-                'Upvotes and "this worked for me" feedback',
-                "Submit a fix through a pull request or issue form",
-            ),
-            milestone="v0.3",
-        )
+        self._network = NetworkPage()
+        self._drivers = DriversPage()
+        self._fixes = FixesPage()
+        self._drivers_auto_scanned = False
 
-        self._pages = {
+        self._pages: dict[str, QWidget] = {
             "overview": self._overview,
             "analyzer": self._analyzer,
-            "network": network,
-            "drivers": drivers,
-            "fixes": fixes,
+            "network": self._network,
+            "drivers": self._drivers,
+            "fixes": self._fixes,
         }
         for page in self._pages.values():
             self._stack.addWidget(page)
 
         self._overview.diagnose_requested.connect(self.show_analysis)
         self.static_ready = self._overview.static_loaded
+
+        self._shortcuts = [
+            self._bind_nav_shortcut("Ctrl+1", "overview"),
+            self._bind_nav_shortcut("Ctrl+2", "analyzer"),
+            self._bind_nav_shortcut("Ctrl+3", "network"),
+            self._bind_nav_shortcut("Ctrl+4", "drivers"),
+            self._bind_nav_shortcut("Ctrl+5", "fixes"),
+        ]
+
         self._select("overview")
+
+    def _bind_nav_shortcut(self, sequence: str, page_id: str) -> QShortcut:
+        shortcut = QShortcut(QKeySequence(sequence), self)
+        shortcut.activated.connect(lambda pid=page_id: self._select(pid))
+        return shortcut
 
     def _build_sidebar(self) -> QWidget:
         sidebar = QWidget()
@@ -146,24 +130,24 @@ class MainWindow(QMainWindow):
         layout.addLayout(brand_row)
         layout.addSpacing(16)
 
-        layout.addWidget(label("WORKSPACE", "navSection"))
+        layout.addWidget(label("DIAGNOSTICS", "navSection"))
         layout.addSpacing(2)
 
         self._nav_group = QButtonGroup(self)
         self._nav_group.setExclusive(True)
 
-        self._nav_overview = self._add_nav(layout, "Overview", "overview", 0)
-        self._nav_analyzer = self._add_nav(layout, "Error analyzer", "analyzer", 1)
+        self._nav_overview = self._add_nav(layout, "Overview", "overview", 0, "Ctrl+1")
+        self._nav_analyzer = self._add_nav(layout, "Error analyzer", "analyzer", 1, "Ctrl+2")
+        self._nav_network = self._add_nav(layout, "Network diagnostics", "network", 2, "Ctrl+3")
+        self._nav_drivers = self._add_nav(layout, "Driver checker", "drivers", 3, "Ctrl+4")
 
-        layout.addSpacing(14)
-        layout.addWidget(label("COMING NEXT", "navSection"))
+        layout.addSpacing(12)
+        layout.addWidget(label("KNOWLEDGE", "navSection"))
         layout.addSpacing(2)
-        self._add_nav(layout, "Network diagnostics", "network", 2, soon=True)
-        self._add_nav(layout, "Driver checker", "drivers", 3, soon=True)
-        self._add_nav(layout, "Fix library", "fixes", 4, soon=True)
+        self._nav_fixes = self._add_nav(layout, "Fix library", "fixes", 4, "Ctrl+5")
 
-        self._nav_group.idClicked.connect(lambda index: self._select(self._nav_ids[index]))
         self._nav_ids = {0: "overview", 1: "analyzer", 2: "network", 3: "drivers", 4: "fixes"}
+        self._nav_group.idClicked.connect(lambda index: self._select(self._nav_ids[index]))
 
         layout.addStretch(1)
         layout.addWidget(self._line())
@@ -199,54 +183,44 @@ class MainWindow(QMainWindow):
         text: str,
         page_id: str,
         index: int,
-        soon: bool = False,
+        shortcut_hint: str = "",
     ) -> QPushButton:
-        row = QWidget()
-        row_layout = QHBoxLayout(row)
-        row_layout.setContentsMargins(0, 0, 0, 0)
-        row_layout.setSpacing(6)
         button = QPushButton(text)
         button.setObjectName("nav")
         button.setCheckable(True)
+        button.setAccessibleName(text)
+        if shortcut_hint:
+            button.setToolTip(f"{text} ({shortcut_hint})")
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         self._nav_group.addButton(button, index)
-        row_layout.addWidget(button, 1)
-        if soon:
-            tag = label("SOON", "soonTag")
-            tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            row_layout.addWidget(tag, 0, Qt.AlignmentFlag.AlignVCenter)
-        layout.addWidget(row)
+        self._nav_buttons[page_id] = button
+        layout.addWidget(button)
         return button
 
-    def _select(self, page_id: str) -> None:
+    def _select(self, page_id: str, *, auto_scan: bool = True) -> None:
         page = self._pages.get(page_id)
         if page is None:
             return
         self._stack.setCurrentWidget(page)
-        buttons = {
-            "overview": self._nav_overview,
-            "analyzer": self._nav_analyzer,
-        }
-        button = buttons.get(page_id)
+        button = self._nav_buttons.get(page_id)
         if button is not None:
             button.setChecked(True)
-        else:
-            self._nav_group.setExclusive(False)
-            for nav in self._nav_group.buttons():
-                nav.setChecked(False)
-            self._nav_group.setExclusive(True)
+        if auto_scan and page_id == "drivers" and not self._drivers_auto_scanned:
+            self._drivers_auto_scanned = True
+            self._drivers.scan()
 
     def show_analysis(self, text: str) -> None:
         self._analyzer.run_analysis(text)
         self._select("analyzer")
-        self._nav_analyzer.setChecked(True)
 
-    def select_page(self, page_id: str) -> None:
-        self._select(page_id)
+    def select_page(self, page_id: str, *, auto_scan: bool = True) -> None:
+        self._select(page_id, auto_scan=auto_scan)
 
     def analyze_error(self, text: str) -> None:
         self.show_analysis(text)
 
     def closeEvent(self, event) -> None:
         self._overview.shutdown()
+        self._network.shutdown()
+        self._drivers.shutdown()
         super().closeEvent(event)

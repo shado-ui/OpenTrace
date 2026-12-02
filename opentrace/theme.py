@@ -281,17 +281,89 @@ QPushButton#chip:hover {
     border-color: #35425a;
     background: #18202c;
 }
+QPushButton#chip:checked {
+    color: #f4f8ff;
+    background: #18243a;
+    border-color: #4f7cff;
+}
 
-QPlainTextEdit, QLineEdit {
+QDialog, QMessageBox {
+    background: #0d1118;
+    color: #e8eef7;
+}
+
+QPlainTextEdit, QLineEdit, QComboBox {
     background: #0c1119;
     border: 1px solid #222c3b;
     border-radius: 10px;
-    padding: 10px 12px;
+    padding: 8px 12px;
     color: #e8eef7;
     selection-background-color: #2f4f9e;
 }
-QPlainTextEdit:focus, QLineEdit:focus {
+QPlainTextEdit:focus, QLineEdit:focus, QComboBox:focus {
     border-color: #3d5fa8;
+}
+QComboBox::drop-down {
+    border: none;
+    width: 24px;
+}
+QComboBox QAbstractItemView {
+    background: #11161f;
+    color: #e8eef7;
+    border: 1px solid #242e3e;
+    selection-background-color: #1c2942;
+}
+
+QTableWidget {
+    background: #0c1119;
+    border: 1px solid #1c2432;
+    border-radius: 10px;
+    color: #dce5f2;
+    gridline-color: #171f2c;
+    selection-background-color: #1a2538;
+    selection-color: #f4f8ff;
+    outline: 0;
+}
+QTableWidget::item {
+    padding: 6px 10px;
+    border-bottom: 1px solid #151c28;
+}
+QTableWidget::item:selected {
+    background: #1a2538;
+}
+QHeaderView::section {
+    background: #101621;
+    color: #7e8b9f;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 8px 10px;
+    border: none;
+    border-bottom: 1px solid #1c2432;
+}
+
+QListWidget#fixList {
+    background: #0c1119;
+    border: 1px solid #1c2432;
+    border-radius: 10px;
+    padding: 6px;
+    outline: 0;
+}
+QListWidget#fixList::item {
+    background: #11161f;
+    border: 1px solid #1c2432;
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 6px;
+    color: #dbe4f0;
+}
+QListWidget#fixList::item:hover {
+    border-color: #2c3a52;
+    background: #141b26;
+}
+QListWidget#fixList::item:selected {
+    background: #172235;
+    border-color: #4f7cff;
+    color: #f4f8ff;
 }
 
 QScrollArea {

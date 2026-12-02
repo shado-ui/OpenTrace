@@ -67,6 +67,30 @@ class AnalyzerTests(unittest.TestCase):
         assert result is not None
         self.assertEqual(result.entry.id, "boot_config_error")
 
+    def test_new_entries_match_accurately(self) -> None:
+        cases = (
+            ("VIDEO_DXGKRNL_FATAL_ERROR 0x00000113", "dxgkrnl_fatal_error"),
+            ("Stop code: BAD_SYSTEM_CONFIG_INFO", "bad_system_config_info"),
+            ("UNMOUNTABLE_BOOT_VOLUME 0x000000ed", "unmountable_boot_volume"),
+            ("CLOCK_WATCHDOG_TIMEOUT", "clock_watchdog_timeout"),
+            ("WSL2 failed to start with error 0x80370102", "hyperv_virtualization_error"),
+            ("Windows Update error 0x80070422", "windows_update_service_disabled"),
+            ("Installation failed with 0x80070643", "msi_install_fatal_error"),
+            ("The application failed to initialize (0xc0000135)", "dll_not_found_0xc0000135"),
+            ("NET::ERR_CERT_DATE_INVALID", "tls_certificate_error"),
+            (
+                "USB device not recognized (Device Descriptor Request Failed)",
+                "usb_device_descriptor_failed",
+            ),
+        )
+        for text, expected_id in cases:
+            with self.subTest(expected_id=expected_id):
+                result = analyze(text)
+                self.assertIsNotNone(result)
+                assert result is not None
+                assert result.entry is not None
+                self.assertEqual(result.entry.id, expected_id)
+
 
 class FormattingTests(unittest.TestCase):
     def test_format_bytes(self) -> None:

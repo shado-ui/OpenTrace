@@ -66,7 +66,6 @@ def create_application(argv: list[str] | None = None) -> QApplication:
     )
     app = QApplication(argv if argv is not None else sys.argv)
     app.setApplicationName(__app_name__)
-    app.setApplicationDisplayName(__app_name__)
     app.setApplicationVersion(__version__)
     app.setOrganizationName("OpenTrace")
     app.setStyle("Fusion")

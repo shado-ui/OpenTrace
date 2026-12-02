@@ -413,5 +413,6 @@ class OverviewPage(QWidget):
         self._timer.stop()
         worker = self._worker
         if worker is not None and worker.isRunning():
+            worker.requestInterruption()
             worker.quit()
             worker.wait(3000)

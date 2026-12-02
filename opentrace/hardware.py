@@ -19,6 +19,7 @@ from typing import Any
 import psutil
 
 _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+CREATE_NO_WINDOW = _CREATE_NO_WINDOW
 
 
 @dataclass
@@ -175,7 +176,7 @@ def _architecture() -> str:
     return machine or "Unknown"
 
 
-def _run_powershell_json(script: str, timeout: int = 25) -> Any:
+def run_powershell_json(script: str, timeout: int = 25) -> Any:
     powershell = shutil.which("powershell") or shutil.which("pwsh")
     if not powershell:
         return None
@@ -205,6 +206,9 @@ def _run_powershell_json(script: str, timeout: int = 25) -> Any:
         return json.loads(output)
     except Exception:
         return None
+
+
+_run_powershell_json = run_powershell_json
 
 
 def _parse_driver_date(raw: Any) -> str:

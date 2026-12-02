@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import REPO_URL
-from ..analyzer import AnalysisResult, analyze
+from ..analyzer import KNOWLEDGE, AnalysisResult, analyze
 from .widgets import Card, clear_layout, label, page_header, pill
 
 _SEVERITY_ROLES = {
@@ -166,7 +166,7 @@ class ResultView(QWidget):
         self._layout.addWidget(label("No exact match in the library", "resultTitle", wrap=True))
         self._layout.addWidget(
             label(
-                "This alpha build ships with a focused set of common Windows errors. "
+                f"OpenTrace currently ships with {len(KNOWLEDGE)} built-in error guides. "
                 "Your message is not in it yet, so here is how to narrow it down.",
                 "resultSummary",
                 wrap=True,

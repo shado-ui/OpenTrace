@@ -809,6 +809,229 @@ KNOWLEDGE: tuple[KnowledgeEntry, ...] = (
             "If it persists at stock settings, test the CPU/motherboard with a repair shop.",
         ),
     ),
+    KnowledgeEntry(
+        id="dxgkrnl_fatal_error",
+        title="VIDEO_DXGKRNL_FATAL_ERROR (0x00000113)",
+        patterns=(r"video_dxgkrnl_fatal_error", r"0x0*00000113"),
+        severity="critical",
+        summary=(
+            "The DirectX graphics kernel subsystem detected a fatal violation, most commonly on "
+            "hybrid-graphics laptops switching between integrated and discrete GPUs."
+        ),
+        causes=(
+            "Corrupted or mismatched NVIDIA/AMD and Intel/AMD integrated GPU drivers",
+            "GPU power-state transition failure during sleep or Optimus/MUX switching",
+            "Overheating or unstable GPU overclock",
+        ),
+        fixes=(
+            "Clean-install BOTH the integrated (Intel/AMD) and discrete (NVIDIA/AMD) GPU drivers with DDU.",
+            "Update your laptop BIOS/firmware and chipset drivers from the OEM support page.",
+            "Remove MSI Afterburner or GPU undervolts/overclocks temporarily to test stability.",
+            "Disable Fast Startup in Control Panel > Power Options.",
+        ),
+    ),
+    KnowledgeEntry(
+        id="bad_system_config_info",
+        title="BAD_SYSTEM_CONFIG_INFO (0x00000074)",
+        patterns=(r"bad_system_config_info", r"0x0*00000074"),
+        severity="critical",
+        summary=(
+            "Windows found missing or corrupted values in the system registry hive or Boot "
+            "Configuration Data (BCD), preventing startup."
+        ),
+        causes=(
+            "Corrupted SYSTEM registry hive after an interrupted shutdown or update",
+            "Broken BCD settings (such as invalid memory/processor limits in msconfig)",
+            "Failing SSD/HDD causing registry write corruption",
+        ),
+        fixes=(
+            "Boot into Windows Recovery (WinRE) > Troubleshoot > Advanced options > Startup Repair.",
+            "Use System Restore from WinRE to roll back to a restore point created before the failure.",
+            "In WinRE Command Prompt, run: chkdsk C: /f and sfc /scannow /offbootdir=C:\\ /offwindir=C:\\Windows.",
+            "Check bcdedit /enum in WinRE and delete any custom truncatememory or numproc overrides.",
+        ),
+    ),
+    KnowledgeEntry(
+        id="unmountable_boot_volume",
+        title="UNMOUNTABLE_BOOT_VOLUME (0x000000ED)",
+        patterns=(r"unmountable_boot_volume", r"0x0*000000ed"),
+        severity="critical",
+        summary=(
+            "Windows could not mount the boot partition at startup. This usually points to NTFS "
+            "file-system corruption, a loose SATA/NVMe connection, or a failing drive."
+        ),
+        causes=(
+            "Corrupted NTFS volume metadata from an unexpected power loss",
+            "Loose NVMe M.2 seating or failing SATA cable",
+            "Hardware failure of the OS SSD/HDD",
+        ),
+        fixes=(
+            "Boot from a Windows installation USB > Repair your computer > Command Prompt.",
+            "Run chkdsk C: /r (or /f) to repair file-system errors on the Windows volume.",
+            "Run bootrec /fixmbr, bootrec /fixboot, and bootrec /rebuildbcd if boot sectors are damaged.",
+            "Back up data immediately and check drive SMART health once booted.",
+        ),
+    ),
+    KnowledgeEntry(
+        id="clock_watchdog_timeout",
+        title="CLOCK_WATCHDOG_TIMEOUT (0x00000101)",
+        patterns=(r"clock_watchdog_timeout", r"0x0*00000101"),
+        severity="critical",
+        summary=(
+            "A secondary CPU core failed to respond to an expected clock interrupt in time — "
+            "typically caused by an unstable CPU overclock/undervolt or outdated BIOS."
+        ),
+        causes=(
+            "Unstable CPU overclock, Curve Optimizer undervolt, or insufficient Vcore",
+            "Outdated motherboard BIOS lacking CPU microcode updates",
+            "Thermal throttling or failing motherboard VRM / PSU",
+        ),
+        fixes=(
+            "Reset CPU multiplier, voltage, and PBO/Curve Optimizer to stock defaults in BIOS.",
+            "Update your motherboard BIOS to the latest stable release from the manufacturer.",
+            "Monitor CPU package temperatures under load and reseat cooler/check pump if overheating.",
+            "Update chipset drivers from AMD or Intel.",
+        ),
+    ),
+    KnowledgeEntry(
+        id="hyperv_virtualization_error",
+        title="Virtualization / WSL2 / Hyper-V disabled (0x80370102)",
+        patterns=(
+            r"0x0*80370102",
+            r"hcs_e_hyperv_not_installed",
+            r"virtual machine platform",
+            r"enable virtualization in the bios",
+        ),
+        severity="warning",
+        summary=(
+            "WSL2, Docker Desktop, or a virtual machine could not start because hardware "
+            "virtualization or the Windows Hypervisor platform is turned off."
+        ),
+        causes=(
+            "Intel VT-x or AMD SVM is disabled in BIOS/UEFI",
+            "Windows 'Virtual Machine Platform' or 'Windows Hypervisor Platform' feature is off",
+            "Running inside a VM without nested virtualization enabled",
+        ),
+        fixes=(
+            "Check Task Manager > Performance > CPU to confirm whether Virtualization shows Enabled.",
+            "Enable Intel VT-x / Virtualization Technology or AMD SVM Mode in BIOS/UEFI.",
+            "Open 'Turn Windows features on or off', enable Virtual Machine Platform, and reboot.",
+            "Run wsl --update in a terminal after rebooting.",
+        ),
+    ),
+    KnowledgeEntry(
+        id="windows_update_service_disabled",
+        title="Windows Update service disabled or blocked (0x80070422)",
+        patterns=(r"0x0*80070422", r"service cannot be started.*disabled"),
+        severity="warning",
+        summary=(
+            "Windows Update, Microsoft Store, or Defender failed because a required background "
+            "service (such as wuauserv or BITS) is disabled or blocked."
+        ),
+        causes=(
+            "Windows Update (wuauserv) or Background Intelligent Transfer Service (BITS) startup is Disabled",
+            "A third-party 'debloat' script or privacy tool disabled update services",
+            "Group Policy or registry policy blocking updates",
+        ),
+        fixes=(
+            "Press Win+R, open services.msc, and locate Windows Update and BITS.",
+            "Set both services' Startup type to Manual (or Automatic Delayed Start) and click Start.",
+            "Check that Windows Update Medic Service is not disabled by a third-party optimizer.",
+            "Reboot and retry Windows Update or Microsoft Store downloads.",
+        ),
+    ),
+    KnowledgeEntry(
+        id="msi_install_fatal_error",
+        title="Installer or .NET fatal error (0x80070643 / 1603)",
+        patterns=(r"0x0*80070643", r"error 1603", r"fatal error during installation"),
+        severity="warning",
+        summary=(
+            "A Windows Update, .NET runtime, or MSI application installer exited with a generic "
+            "fatal installation error."
+        ),
+        causes=(
+            "A pending reboot from an earlier install is locking files",
+            "Corrupted .NET Framework or Windows Installer registration",
+            "Insufficient free space on the Windows Recovery / EFI partition (for WinRE updates)",
+        ),
+        fixes=(
+            "Restart Windows completely to clear pending file renames, then run the installer as administrator.",
+            "Run Microsoft's .NET Framework Repair Tool or Program Install and Uninstall troubleshooter.",
+            "Run sfc /scannow and DISM /Online /Cleanup-Image /RestoreHealth.",
+            "If this happens on a WinRE security update (KB5034441-style), verify the Recovery partition has >= 250 MB free.",
+        ),
+    ),
+    KnowledgeEntry(
+        id="dll_not_found_0xc0000135",
+        title="Application failed to initialize — missing .NET or DLL (0xc0000135)",
+        patterns=(r"0x0*c0000135", r"status_dll_not_found"),
+        severity="warning",
+        summary=(
+            "Windows could not locate a core DLL required to launch the executable — most "
+            "commonly an older .NET Framework feature or deleted runtime dependency."
+        ),
+        causes=(
+            ".NET Framework 3.5 (2.0/3.0) is not enabled in Windows Features",
+            "Antivirus quarantined a required application DLL",
+            "The app was extracted without its companion DLL files",
+        ),
+        fixes=(
+            "Open 'Turn Windows features on or off' and enable '.NET Framework 3.5 (includes .NET 2.0 and 3.0)'.",
+            "Check Windows Security > Protection history to see if a DLL was quarantined.",
+            "Reinstall the application or extract the full archive into a clean folder.",
+        ),
+    ),
+    KnowledgeEntry(
+        id="tls_certificate_error",
+        title="TLS / SSL certificate or clock mismatch (ERR_CERT_DATE_INVALID)",
+        patterns=(
+            r"err_cert_date_invalid",
+            r"err_ssl_protocol_error",
+            r"err_cert_authority_invalid",
+            r"0x0*80090326",
+        ),
+        severity="warning",
+        summary=(
+            "Secure HTTPS connections failed because the certificate date looks invalid, the "
+            "system clock is wrong, or a proxy/antivirus is intercepting TLS traffic."
+        ),
+        causes=(
+            "Windows system date/time is wrong (common after a dead CMOS battery or dual-boot)",
+            "Antivirus HTTPS scanning or a corporate/school SSL inspection proxy",
+            "Outdated Windows root certificates or an expired server certificate",
+        ),
+        fixes=(
+            "Open Settings > Time & language > Date & time and click 'Sync now'.",
+            "Test in a private browser window or temporarily pause antivirus HTTPS scanning to isolate interception.",
+            "Run OpenTrace's Network diagnostics tab to verify DNS is not redirecting to a captive portal.",
+        ),
+    ),
+    KnowledgeEntry(
+        id="usb_device_descriptor_failed",
+        title="USB Device Descriptor Request Failed (Code 43)",
+        patterns=(
+            r"device descriptor request failed",
+            r"usb device not recognized",
+            r"code 43",
+            r"0x0*000002b",
+        ),
+        severity="warning",
+        summary=(
+            "Windows detected a USB device or GPU/controller, but it failed to respond during "
+            "initialization (Device Manager Code 43)."
+        ),
+        causes=(
+            "A loose, damaged, or under-powered USB cable or hub",
+            "Windows USB selective suspend or Fast Startup leaving the controller stuck",
+            "A corrupted chipset/USB/GPU driver or failing hardware",
+        ),
+        fixes=(
+            "Unplug the device, fully shut down the PC (unplug power for 30 seconds on desktops), and plug into a rear motherboard port.",
+            "Open Device Manager, right-click the flagged device, choose Uninstall device, then Scan for hardware changes.",
+            "Disable USB selective suspend in Power Options > Advanced power settings.",
+            "Update your motherboard chipset and USB host controller drivers (or DDU + reinstall if Code 43 is on a GPU).",
+        ),
+    ),
 )
 
 
