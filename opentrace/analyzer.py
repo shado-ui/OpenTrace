@@ -1036,6 +1036,10 @@ KNOWLEDGE: tuple[KnowledgeEntry, ...] = (
 
 
 _CODE_RE = re.compile(r"0x[0-9a-f]{4,16}", re.IGNORECASE)
+_COMPILED_PATTERNS: tuple[tuple[KnowledgeEntry, tuple[re.Pattern[str], ...]], ...] = tuple(
+    (entry, tuple(re.compile(pattern, re.IGNORECASE) for pattern in entry.patterns))
+    for entry in KNOWLEDGE
+)
 
 
 def extract_codes(text: str) -> tuple[str, ...]:
@@ -1056,10 +1060,10 @@ def analyze(text: str) -> AnalysisResult | None:
     normalized = query.lower()
     best_entry: KnowledgeEntry | None = None
     best_score = 0.0
-    for entry in KNOWLEDGE:
+    for entry, patterns in _COMPILED_PATTERNS:
         score = 0.0
-        for pattern in entry.patterns:
-            match = re.search(pattern, normalized, re.IGNORECASE)
+        for compiled in patterns:
+            match = compiled.search(normalized)
             if match:
                 score += 10 + min(len(match.group(0)), 40) / 10
         if score > best_score:

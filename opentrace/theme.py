@@ -291,6 +291,22 @@ QDialog, QMessageBox {
     background: #0d1118;
     color: #e8eef7;
 }
+QCheckBox {
+    spacing: 8px;
+    color: #c3cede;
+    font-size: 12px;
+}
+QCheckBox::indicator {
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    border: 1px solid #2b384d;
+    background: #0c1119;
+}
+QCheckBox::indicator:checked {
+    background: #4f7cff;
+    border-color: #4f7cff;
+}
 
 QPlainTextEdit, QLineEdit, QComboBox {
     background: #0c1119;

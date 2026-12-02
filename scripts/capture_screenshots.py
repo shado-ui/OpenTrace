@@ -36,7 +36,23 @@ from opentrace.network import (
     PingStats,
     WifiInfo,
 )
+from opentrace.network_optimizer import (
+    DnsCacheSummary,
+    MtuInterface,
+    NetworkScanSnapshot,
+    TcpGlobalConfig,
+    build_network_proposals,
+)
+from opentrace.ping_optimizer import PingSample
 from opentrace.plugins import PluginCheckResult
+from opentrace.system_optimizer import (
+    PowerPlanInfo,
+    ProcessResourceInfo,
+    StartupImpactItem,
+    SystemScanSnapshot,
+    TempSummary,
+    build_system_proposals,
+)
 from opentrace.ui.main_window import MainWindow
 
 OUTPUT = Path(__file__).resolve().parents[1] / "docs" / "screenshots"
@@ -309,6 +325,106 @@ def main() -> int:
         fixes = window.grab()
         fixes.save(str(OUTPUT / "fixes.png"))
         print(f"saved {OUTPUT / 'fixes.png'} ({fixes.width()}x{fixes.height()})")
+
+        adapter = AdapterInfo(
+            name="Ethernet",
+            status="Up",
+            gateways=("192.168.1.1",),
+            dns_servers=("192.168.1.1",),
+        )
+        dns_bench = (
+            DnsCheck("System DNS", "OS default", "example.com", True, ("93.184.216.34",), 34.0),
+            DnsCheck(
+                "Cloudflare (1.1.1.1)", "1.1.1.1", "example.com", True, ("93.184.216.34",), 11.2
+            ),
+            DnsCheck("Google (8.8.8.8)", "8.8.8.8", "example.com", True, ("93.184.216.34",), 13.8),
+            DnsCheck("Quad9 (9.9.9.9)", "9.9.9.9", "example.com", True, ("93.184.216.34",), 16.5),
+        )
+        net_score, net_props = build_network_proposals(
+            primary_adapter=adapter,
+            dns_cache=DnsCacheSummary(entry_count=18),
+            tcp_global=TcpGlobalConfig("normal", "disabled", "disabled", "enabled"),
+            mtu_interfaces=(MtuInterface("Ethernet", 1500, "connected"),),
+            dns_benchmarks=dns_bench,
+        )
+        net_snap = NetworkScanSnapshot(
+            primary_adapter=adapter,
+            dns_cache=DnsCacheSummary(entry_count=18),
+            tcp_global=TcpGlobalConfig("normal", "disabled", "disabled", "enabled"),
+            mtu_interfaces=(MtuInterface("Ethernet", 1500, "connected"),),
+            dns_benchmarks=dns_bench,
+            network_score=net_score,
+            proposals=net_props,
+        )
+        temp_sum = TempSummary(
+            r"D:\dev\.tmp", total_files=42, aged_files=14, aged_bytes=184 * 1024 * 1024
+        )
+        startup_items = (
+            StartupImpactItem("Discord", "Discord.exe", "HKCU Run", "High", True),
+            StartupImpactItem(
+                "SecurityHealth", "SecurityHealthSystray.exe", "HKLM Run", "Low", True
+            ),
+        )
+        plans = (
+            PowerPlanInfo("381b4222", "Balanced", active=True),
+            PowerPlanInfo("8c5e7fda", "High performance", active=False),
+        )
+        sys_score, sys_props = build_system_proposals(
+            ram_percent=62.0,
+            system_drive_free_pct=34.0,
+            temp_summary=temp_sum,
+            startup_items=startup_items,
+            power_plans=plans,
+        )
+        sys_snap = SystemScanSnapshot(
+            health_score=sys_score,
+            ram_percent=62.0,
+            ram_available_bytes=6 * 1024**3,
+            system_drive_free_pct=34.0,
+            temp_summary=temp_sum,
+            startup_items=startup_items,
+            power_plans=plans,
+            top_processes=(ProcessResourceInfo(4120, "python.exe", 185.0, 2.1),),
+            proposals=sys_props,
+        )
+
+        window.resize(1240, 1020)
+        window.select_page("opt_center", auto_scan=False)
+        window._opt_center.apply_snapshots(net_snap, sys_snap)
+        wait(400)
+        opt_center = window.grab()
+        opt_center.save(str(OUTPUT / "opt_center.png"))
+        print(f"saved {OUTPUT / 'opt_center.png'} ({opt_center.width()}x{opt_center.height()})")
+
+        window.resize(1240, 980)
+        window.select_page("ping_opt", auto_scan=False)
+        ping_samples = [
+            PingSample(i + 1, "1.1.1.1", rtt, False)
+            for i, rtt in enumerate(
+                [
+                    11.4,
+                    12.1,
+                    11.8,
+                    13.0,
+                    12.2,
+                    11.6,
+                    14.1,
+                    12.4,
+                    11.9,
+                    12.0,
+                    11.5,
+                    12.6,
+                    11.8,
+                    12.1,
+                    11.7,
+                ]
+            )
+        ]
+        window._ping_opt.apply_samples("1.1.1.1", ping_samples)
+        wait(400)
+        ping_opt = window.grab()
+        ping_opt.save(str(OUTPUT / "ping_opt.png"))
+        print(f"saved {OUTPUT / 'ping_opt.png'} ({ping_opt.width()}x{ping_opt.height()})")
 
         window.close()
         app.processEvents()

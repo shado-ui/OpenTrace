@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -32,13 +33,22 @@ def collect_diagnostic_bundle(
     include_network: bool = True,
     redact_hostname: bool = True,
 ) -> DiagnosticBundle:
-    """Collect a comprehensive local snapshot across all OpenTrace modules."""
-    system = collect_static_info()
-    health = collect_system_health()
-    drivers = collect_drivers()
-    events = collect_recent_events(limit=20)
-    network = run_network_diagnostics() if include_network else None
-    plugins = run_all_plugins()
+    """Collect a comprehensive local snapshot across all OpenTrace modules concurrently."""
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        fut_sys = pool.submit(collect_static_info)
+        fut_health = pool.submit(collect_system_health)
+        fut_drivers = pool.submit(collect_drivers)
+        fut_events = pool.submit(collect_recent_events, 20)
+        fut_plugins = pool.submit(run_all_plugins)
+        fut_net = pool.submit(run_network_diagnostics) if include_network else None
+
+        system = fut_sys.result()
+        health = fut_health.result()
+        drivers = fut_drivers.result()
+        events = fut_events.result()
+        plugins = fut_plugins.result()
+        network = fut_net.result() if fut_net is not None else None
+
     return DiagnosticBundle(
         system=system,
         health=health,

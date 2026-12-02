@@ -25,14 +25,19 @@ from PySide6.QtWidgets import (
 )
 
 from .. import REPO_URL, __version__, theme
+from ..optimizer_history import OptimizerHistoryStore
 from ..report import collect_diagnostic_bundle, render_html_report
 from ..search import GlobalSearchHit, global_search
 from .analyzer_page import AnalyzerPage
 from .drivers_page import DriversPage
 from .fixes_page import FixesPage
 from .health_page import HealthPage
+from .network_optimizer_page import NetworkOptimizerPage
 from .network_page import NetworkPage
+from .optimization_center_page import OptimizationCenterPage
 from .overview import OverviewPage
+from .ping_page import PingOptimizerPage
+from .system_optimizer_page import SystemOptimizerPage
 from .widgets import LogoMark, label
 
 
@@ -132,11 +137,16 @@ class MainWindow(QMainWindow):
         content_layout.addWidget(self._stack)
         shell.addWidget(content, 1)
 
+        self._history_store = OptimizerHistoryStore()
         self._overview = OverviewPage()
         self._health = HealthPage()
         self._analyzer = AnalyzerPage()
         self._network = NetworkPage()
         self._drivers = DriversPage()
+        self._opt_center = OptimizationCenterPage(self._history_store)
+        self._network_opt = NetworkOptimizerPage(self._history_store)
+        self._ping_opt = PingOptimizerPage()
+        self._system_opt = SystemOptimizerPage(self._history_store)
         self._fixes = FixesPage()
         self._drivers_auto_scanned = False
         self._health_auto_scanned = False
@@ -148,12 +158,19 @@ class MainWindow(QMainWindow):
             "analyzer": self._analyzer,
             "network": self._network,
             "drivers": self._drivers,
+            "opt_center": self._opt_center,
+            "network_opt": self._network_opt,
+            "ping_opt": self._ping_opt,
+            "system_opt": self._system_opt,
             "fixes": self._fixes,
         }
         for page in self._pages.values():
             self._stack.addWidget(page)
 
         self._overview.diagnose_requested.connect(self.show_analysis)
+        self._opt_center.navigate_requested.connect(self._select)
+        self._network_opt.history_changed.connect(self._opt_center.refresh_history)
+        self._system_opt.history_changed.connect(self._opt_center.refresh_history)
         self.static_ready = self._overview.static_loaded
 
         search_shortcut = QShortcut(QKeySequence("Ctrl+K"), self)
@@ -164,7 +181,11 @@ class MainWindow(QMainWindow):
             self._bind_nav_shortcut("Ctrl+3", "analyzer"),
             self._bind_nav_shortcut("Ctrl+4", "network"),
             self._bind_nav_shortcut("Ctrl+5", "drivers"),
-            self._bind_nav_shortcut("Ctrl+6", "fixes"),
+            self._bind_nav_shortcut("Ctrl+6", "opt_center"),
+            self._bind_nav_shortcut("Ctrl+7", "network_opt"),
+            self._bind_nav_shortcut("Ctrl+8", "ping_opt"),
+            self._bind_nav_shortcut("Ctrl+9", "system_opt"),
+            self._bind_nav_shortcut("Ctrl+0", "fixes"),
             search_shortcut,
         ]
 
@@ -210,10 +231,22 @@ class MainWindow(QMainWindow):
         self._nav_network = self._add_nav(layout, "Network diagnostics", "network", 3, "Ctrl+4")
         self._nav_drivers = self._add_nav(layout, "Driver checker", "drivers", 4, "Ctrl+5")
 
-        layout.addSpacing(12)
+        layout.addSpacing(10)
+        layout.addWidget(label("OPTIMIZER", "navSection"))
+        layout.addSpacing(2)
+        self._nav_opt_center = self._add_nav(
+            layout, "Optimization center", "opt_center", 5, "Ctrl+6"
+        )
+        self._nav_network_opt = self._add_nav(
+            layout, "Network optimizer", "network_opt", 6, "Ctrl+7"
+        )
+        self._nav_ping_opt = self._add_nav(layout, "Ping optimizer", "ping_opt", 7, "Ctrl+8")
+        self._nav_system_opt = self._add_nav(layout, "System optimizer", "system_opt", 8, "Ctrl+9")
+
+        layout.addSpacing(10)
         layout.addWidget(label("KNOWLEDGE", "navSection"))
         layout.addSpacing(2)
-        self._nav_fixes = self._add_nav(layout, "Fix library", "fixes", 5, "Ctrl+6")
+        self._nav_fixes = self._add_nav(layout, "Fix library", "fixes", 9, "Ctrl+0")
 
         self._nav_ids = {
             0: "overview",
@@ -221,7 +254,11 @@ class MainWindow(QMainWindow):
             2: "analyzer",
             3: "network",
             4: "drivers",
-            5: "fixes",
+            5: "opt_center",
+            6: "network_opt",
+            7: "ping_opt",
+            8: "system_opt",
+            9: "fixes",
         }
         self._nav_group.idClicked.connect(lambda index: self._select(self._nav_ids[index]))
 
@@ -357,6 +394,10 @@ class MainWindow(QMainWindow):
         self._analyzer.shutdown()
         self._network.shutdown()
         self._drivers.shutdown()
+        self._opt_center.shutdown()
+        self._network_opt.shutdown()
+        self._ping_opt.shutdown()
+        self._system_opt.shutdown()
         if self._report_worker is not None and self._report_worker.isRunning():
             self._report_worker.requestInterruption()
             self._report_worker.quit()

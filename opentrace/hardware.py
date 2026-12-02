@@ -12,6 +12,7 @@ import platform
 import re
 import shutil
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -368,21 +369,29 @@ def _disks() -> DiskSummary:
 
 
 def collect_static_info() -> StaticSystemInfo:
-    physical = psutil.cpu_count(logical=False)
-    logical = psutil.cpu_count(logical=True)
-    try:
-        max_freq = int(psutil.cpu_freq().max or 0) or None
-    except Exception:
-        max_freq = None
-    try:
-        ram_total = int(psutil.virtual_memory().total)
-    except Exception:
-        ram_total = 0
-    os_name, os_version, os_build = _windows_details()
-    try:
-        boot_time = psutil.boot_time()
-    except Exception:
-        boot_time = 0.0
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        fut_gpus = pool.submit(_gpus)
+        fut_disks = pool.submit(_disks)
+        fut_win = pool.submit(_windows_details)
+
+        physical = psutil.cpu_count(logical=False)
+        logical = psutil.cpu_count(logical=True)
+        try:
+            max_freq = int(psutil.cpu_freq().max or 0) or None
+        except Exception:
+            max_freq = None
+        try:
+            ram_total = int(psutil.virtual_memory().total)
+        except Exception:
+            ram_total = 0
+        try:
+            boot_time = psutil.boot_time()
+        except Exception:
+            boot_time = 0.0
+
+        os_name, os_version, os_build = fut_win.result()
+        disks = fut_disks.result()
+        gpus = fut_gpus.result()
 
     return StaticSystemInfo(
         cpu_name=_cpu_name(),
@@ -390,14 +399,14 @@ def collect_static_info() -> StaticSystemInfo:
         logical_cores=logical,
         max_freq_mhz=max_freq,
         ram_total=ram_total,
-        disks=_disks(),
+        disks=disks,
         os_name=os_name,
         os_version=os_version,
         os_build=os_build,
         architecture=_architecture(),
         hostname=platform.node() or "Unknown",
         boot_time=boot_time,
-        gpus=_gpus(),
+        gpus=gpus,
     )
 
 

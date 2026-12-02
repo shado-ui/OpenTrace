@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-2dd4bf.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-5b8cff.svg)](https://www.python.org/)
 [![Platform: Windows](https://img.shields.io/badge/platform-Windows-0b0e14.svg)](#requirements)
-[![Version: 0.4.0](https://img.shields.io/badge/version-0.4.0-5b8cff.svg)](#roadmap)
+[![Version: 0.5.0](https://img.shields.io/badge/version-0.5.0-5b8cff.svg)](#roadmap)
 
 ![OpenTrace system overview](docs/screenshots/overview.png)
 
@@ -18,19 +18,34 @@ Fixing a PC usually means opening fifteen browser tabs, guessing which Reddit th
 - **Pinpoint network & driver faults.** Compare Windows DNS against public resolvers, measure gateway/internet packet loss, and spot Device Manager errors or aged drivers.
 - **Keep fixes offline.** Browse and add troubleshooting guides in a local SQLite library. No account, no telemetry, no uploads.
 
-## What works in v0.4
+## What works in v0.5
 
 | Area | Status |
 | --- | --- |
-| Dark desktop UI (PySide6) with `Ctrl+1..6` navigation & `Ctrl+K` global search | Working |
+| Dark desktop UI (PySide6) with `Ctrl+1..0` navigation & `Ctrl+K` global search | Working |
 | Live CPU load, cores, clock speed, memory, storage, GPU, Windows info | Working |
 | System health: Disk SMART/temp/wear, battery health/cycles, startup apps, stopped auto services, USB | Working |
 | Error analyzer (40 rules), drag & drop `.log` grouping, Windows Event Viewer, PE missing-DLL check | Working |
 | Fix verification: re-tests DNS, network, services, or Device Manager errors after applying a fix | Working |
-| Network toolkit: adapters, VPN detection, ping loss/jitter, UDP DNS, Wi-Fi signal, TCP port check, traceroute | Working |
+| Network diagnostics & toolkit: adapters, VPN detection, ping loss/jitter, UDP DNS, Wi-Fi signal, TCP port check, traceroute | Working |
+| **Optimization Center**: `Scan → Analyze → Review → Apply → Verify`, Dry-Run mode, risk tags, SQLite Rollback History | Working |
+| **Network Optimizer & Ping Optimizer**: DNS benchmark/switcher, DNS cache, TCP/MTU inspection, profiles, live RTT chart, baseline deltas | Working |
+| **System Optimizer**: aged temp cleanup preview, startup impact (`StartupApproved`), power plans, process audit, duplicate/large-file finder | Working |
 | Driver checker: PnP inventory, Device Manager error codes, official vendor links, Markdown export | Working |
 | Fix library: SQLite-backed search, local guides, voting, GitHub PR export | Working |
 | One-click HTML diagnostic report & local Python plugin loader | Working |
+
+### Optimization Center, Network Optimizer & Ping Optimizer
+
+Every optimization in OpenTrace separates **diagnostics**, **recommendations**, and **user-approved changes**:
+
+- **Dry-Run Mode** previews exact Windows commands and before/after values without modifying your system.
+- **SQLite Rollback & History** (`%LOCALAPPDATA%\OpenTrace\optimizer_history.db`) snapshots previous DNS servers, TCP Auto-Tuning level, power plan GUIDs, and `StartupApproved` flags so changes can be reversed cleanly.
+- **Ping Optimizer** plots live RTT samples, computes RFC-style jitter and a 0–100 stability score, compares targets, and measures before/after deltas honestly without fake ping promises.
+
+![OpenTrace optimization center](docs/screenshots/opt_center.png)
+
+![OpenTrace ping optimizer](docs/screenshots/ping_opt.png)
 
 ### System health & one-click HTML report
 

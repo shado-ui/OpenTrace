@@ -11,6 +11,7 @@ import struct
 import subprocess
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -718,29 +719,30 @@ def run_network_diagnostics(
         ping_targets.append((gateways[0], "Gateway"))
     ping_targets.extend([("1.1.1.1", "Cloudflare"), ("8.8.8.8", "Google")])
 
-    pings: list[PingStats] = []
-    for target, label in ping_targets:
-        if is_cancelled and is_cancelled():
-            break
-        pings.append(run_ping(target, label, count=4, timeout_ms=1200))
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        ping_futs = [
+            pool.submit(run_ping, target, label, 4, 1200) for target, label in ping_targets
+        ]
+        dns_futs = [pool.submit(check_system_dns, host)] + [
+            pool.submit(check_udp_dns, name, ip, host) for name, ip in PUBLIC_RESOLVERS
+        ]
+        wifi_fut = pool.submit(collect_wifi_info)
+        conn_fut = pool.submit(collect_connection_summary)
 
-    dns_checks: list[DnsCheck] = []
-    if not (is_cancelled and is_cancelled()):
-        dns_checks.append(check_system_dns(host))
-        for resolver_name, resolver_ip in PUBLIC_RESOLVERS:
-            if is_cancelled and is_cancelled():
-                break
-            dns_checks.append(check_udp_dns(resolver_name, resolver_ip, host))
+        pings = tuple(fut.result() for fut in ping_futs)
+        dns_checks = tuple(fut.result() for fut in dns_futs)
+        wifi = wifi_fut.result()
+        connections = conn_fut.result()
 
-    verdict = diagnose_network(adapters, tuple(pings), tuple(dns_checks), host)
+    verdict = diagnose_network(adapters, pings, dns_checks, host)
     return NetworkReport(
         target_host=host,
         adapters=adapters,
-        pings=tuple(pings),
-        dns_checks=tuple(dns_checks),
+        pings=pings,
+        dns_checks=dns_checks,
         verdict=verdict,
-        wifi=collect_wifi_info(),
-        connections=collect_connection_summary(),
+        wifi=wifi,
+        connections=connections,
     )
 
 
